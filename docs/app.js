@@ -1,0 +1,464 @@
+import {
+  EXAMPLES, FIELD_LABELS, QUESTIONS, STEPS, applyAnswer, extractSymptoms, fieldValue, formatSummary, hasUrgentField, nextQuestion,
+} from './domain.js';
+import * as service from './services.js';
+
+const icons = {
+  shield: '<path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  link: '<path d="M13 5h6v6m0-6-8 8m7 0v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  tag: '<path d="M4 4h7l8 8a2 2 0 0 1 0 3l-4 4a2 2 0 0 1-3 0l-8-8V4Z"/><path d="M8 8h.01"/>',
+  pulse: '<path d="M3 12h4l3-6 4 12 3-6h4"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/>',
+  pin: '<path d="M20 10c0 5-8 10-8 10S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',
+  book: '<path d="M12 6c-3-2-7-2-9-1v14c2-1 6-1 9 1 3-2 7-2 9-1V5c-2-1-6-1-9 1Zm0 0v14"/>',
+  alert: '<path d="m12 4-9 16h18L12 4Zm0 6v4m0 3h.01"/>',
+};
+
+const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`;
+const esc = text => String(text ?? '').replace(/[&<>"']/g, char => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+})[char]);
+const view = document.querySelector('#view');
+const dialog = document.querySelector('#dialog');
+const dialogBody = document.querySelector('#dialog-body');
+const state = {
+  step: 'input',
+  raw: '',
+  previousRaw: null,
+  fields: {},
+  question: null,
+  notes: '',
+  issue: '',
+  feedback: '',
+  urgentReturn: 'input',
+  account: service.currentAccount(),
+  education: { status: 'guest' },
+  educationVersion: 0,
+  viewingRecords: false,
+  selectedRecord: null,
+  recordId: null,
+};
+
+function button(label, action, variant = '', extra = '') {
+  return `<button type="button" class="button ${variant}" data-action="${action}" ${extra}>${label}</button>`;
+}
+
+function announce(text) {
+  document.querySelector('#announcement').textContent = text;
+}
+
+function head(step, heading, description) {
+  const progress = step ? `<div class="progress-row">
+    <span>${step} / 4　${STEPS[step - 1]}</span>
+    <span class="progress-segments" aria-hidden="true">${STEPS.map((_, index) => `<i class="${index < step ? 'on' : ''}"></i>`).join('')}</span>
+  </div>` : '';
+  return `<header class="screen-head">${progress}<h2 id="screen-title" tabindex="-1">${heading}</h2><p>${description}</p></header>`;
+}
+
+function sourceCard(id, detail = '') {
+  const item = service.SOURCES[id];
+  return `<a class="source-row" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">
+    <span class="source-icon">${icon(id === 'urgent' ? 'alert' : 'book')}</span>
+    <span><strong>${esc(item.title)}</strong><small>${esc(item.org)}</small>${detail ? `<p>${esc(detail)}</p>` : ''}</span>
+    ${icon('link')}
+  </a>`;
+}
+
+function inputScreen() {
+  return `<form id="describe-form" class="screen" novalidate>
+    ${head(1, '用一句話描述症狀', '寫下頭痛的部位、時間，或一起出現的不舒服。')}
+    <div class="form-stack">
+      <div><label class="inline-label" for="symptom">你的症狀描述</label>
+      <textarea id="symptom" name="symptom" aria-describedby="input-help${state.issue ? ' input-issue' : ''}" ${state.issue ? 'aria-invalid="true"' : ''} maxlength="240" placeholder="例如：這兩天頭很痛，而且有點想吐。">${esc(state.raw)}</textarea></div>
+      <div class="text-meta"><span id="input-help">原始文字留在目前頁面</span><span id="char-count">${state.raw.length} / 240</span></div>
+      ${state.issue ? `<p id="input-issue" class="field-error">${esc(state.issue)}</p>` : ''}
+    </div>
+    <div class="samples">
+      ${button(`${icon('plus')} 帶入頭痛案例`, 'sample', 'button-outline', 'data-case="regular"')}
+      ${button('帶入警訊案例', 'sample', '', 'data-case="urgent"')}
+    </div>
+    <p class="notice">${icon('shield')}<span>請使用虛構案例，避免輸入姓名、聯絡方式或真實病歷。</span></p>
+    <div class="actions"><button class="button button-primary" type="submit">整理症狀</button></div>
+  </form>`;
+}
+
+const fieldIcons = { symptom: 'tag', associated: 'pulse', duration: 'clock', site: 'pin' };
+
+function checkScreen() {
+  return `<div class="screen">
+    ${head(2, '確認整理出的資訊', '如果辨識結果和描述不同，可以逐項修改。')}
+    <div class="fields">${Object.entries(FIELD_LABELS).map(([key, title]) => `<div class="field-row">
+      <i class="field-icon">${icon(fieldIcons[key])}</i>
+      <div><span>${title}</span><strong>${esc(fieldValue(state.fields, key))}</strong></div>
+      ${button('修改', 'edit-field', '', `data-key="${key}" aria-label="修改${title}"`)}
+    </div>`).join('')}</div>
+    <p class="notice">${icon('check')}<span>確認後只會詢問還沒填寫的項目。</span></p>
+    <div class="actions">${button('返回描述', 'input', 'button-outline')}${button('確認並繼續', 'continue', 'button-primary')}</div>
+  </div>`;
+}
+
+function questionScreen() {
+  const question = state.question;
+  const known = Object.keys(FIELD_LABELS).filter(key => state.fields[key]);
+  return `<form id="question-form" class="screen">
+    ${head(3, question.prompt, '選擇最符合的描述，也可以選「不確定」。')}
+    <div class="known"><strong>已確認的資訊</strong><div class="chips">${known.map(key => `<span class="chip">${esc(fieldValue(state.fields, key))}</span>`).join('')}</div></div>
+    <fieldset class="options">
+      <legend class="visually-hidden">${question.label}</legend>
+      ${question.options.map((option, idx) => `<label class="option">
+        <input type="radio" name="answer" value="${esc(option)}" ${idx === 0 ? 'required' : ''}>
+        <span>${esc(option)}</span>
+      </label>`).join('')}
+    </fieldset>
+    <div class="actions">${button('返回核對', 'check', 'button-outline')}<button class="button button-primary" type="submit">確認這個答案</button></div>
+  </form>`;
+}
+
+function summaryCard(fields, notes, editable = false) {
+  const rows = Object.entries(FIELD_LABELS).map(([key, label]) => `<dt>${label}</dt><dd>${esc(fieldValue(fields, key))}</dd>`).join('');
+  return `<section class="summary-card">
+    <div class="summary-head"><h3>就醫摘要</h3>${editable ? button('編輯', 'edit-summary') : ''}</div>
+    <dl class="summary-list">${rows}${notes ? `<dt>補充</dt><dd>${esc(notes)}</dd>` : ''}</dl>
+  </section>`;
+}
+
+function educationState() {
+  const { status, points } = state.education;
+  if (status === 'loading') return '<p class="field-help" role="status">正在載入模擬衛教內容。</p>';
+  if (status === 'ok') return `<p class="field-help">模擬衛教整理</p>${sourceCard('headache', points?.[0]?.text ?? '')}`;
+  const hint = status === 'unavailable' || status === 'no-sources'
+    ? '目前無法取得模擬衛教結果，可直接查看原文。' : '可直接查閱原文，或使用示範帳號體驗衛教整理。';
+  return `<p class="field-help">${hint}</p>${sourceCard('headache')}`;
+}
+
+function resultScreen() {
+  return `<div class="screen">
+    ${head(4, '看診前可以準備這些', '核對摘要後可以複製，也可點開院所提供的原始資料。')}
+    ${summaryCard(state.fields, state.notes, true)}
+    <section class="sources"><h3>衛教與院所查詢</h3>${educationState()}${sourceCard('clinic', service.SOURCES.clinic.detail)}</section>
+    ${state.feedback ? `<p class="notice" role="status">${esc(state.feedback)}</p>` : ''}
+    <div class="actions">
+      ${button('重新開始', 'restart')}
+      ${button('複製摘要', 'copy', 'button-outline')}
+      ${button('儲存紀錄', 'save', 'button-primary')}
+    </div>
+  </div>`;
+}
+
+function urgentContent() {
+  return `<div class="urgent-banner">
+    ${icon('alert')}
+    <h2 id="screen-title" tabindex="-1">請優先查看緊急就醫資訊</h2>
+    <p>若現實中出現突發的說話不清、單側肢體無力或前所未有的劇烈頭痛，請立即求助。這個畫面使用課堂示範規則。</p>
+  </div>
+  <a class="button button-danger" href="tel:119">撥打 119</a>
+  ${sourceCard('urgent')}`;
+}
+
+function urgentScreen() {
+  return `<div class="screen">${urgentContent()}
+  <div class="actions">${button('返回修改', 'urgent-back', 'button-outline')}${button('重新開始', 'restart')}</div></div>`;
+}
+
+function unsupportedScreen() {
+  return `<div class="screen">
+    ${head(null, '這個案例在目前示範範圍之外', '課堂原型支援成人頭痛情境。可改用範例，或直接查看院所的門診查詢入口。')}
+    ${sourceCard('clinic')}
+    <div class="actions">${button('返回描述', 'input', 'button-outline')}${button('帶入頭痛案例', 'sample', 'button-primary', 'data-case="regular"')}</div>
+  </div>`;
+}
+
+const dateLabel = value => new Intl.DateTimeFormat('zh-TW', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Taipei' }).format(new Date(value));
+
+function recordsScreen() {
+  if (!state.account) {
+    return `<div class="screen">${head(null, '我的紀錄', '選擇示範帳號以體驗儲存與查閱。無需輸入 Google 帳號或密碼。')}
+      <div class="actions">${button('返回導引', 'close-records', 'button-outline')}${button('模擬 Google 登入', 'login', 'button-primary')}</div>
+    </div>`;
+  }
+  if (state.selectedRecord) {
+    const record = state.selectedRecord;
+    return `<div class="screen">${head(null, '已儲存的紀錄', `儲存時間 ${esc(dateLabel(record.createdAt))}`)}
+      ${summaryCard(record.fields, record.notes)}
+      ${state.feedback ? `<p class="notice" role="status">${esc(state.feedback)}</p>` : ''}
+      <div class="actions">${button('返回紀錄', 'close-record-detail', 'button-outline')}${button('複製摘要', 'copy', 'button-primary')}</div>
+    </div>`;
+  }
+  let records = [];
+  let failure = '';
+  try { records = service.listRecords(state.account); } catch { failure = '這個瀏覽器暫時無法讀取紀錄。'; }
+  return `<div class="screen">
+    ${head(null, '我的紀錄', `目前身分為${service.DEMO_ACCOUNTS[state.account]}。紀錄儲存在這個瀏覽器。`)}
+    ${failure ? `<p class="notice notice-warning">${failure}</p>` : ''}
+    <div class="record-list">${records.map(record => `<article class="record-row">
+      <div><strong>${esc(fieldValue(record.fields, 'symptom'))}摘要</strong><small>${esc(dateLabel(record.createdAt))}</small></div>
+      <div class="samples">${button('查看', 'open-record', 'button-outline', `data-id="${esc(record.id)}"`)}
+      ${button('刪除', 'remove-record', '', `data-id="${esc(record.id)}"`)}</div>
+    </article>`).join('') || (failure ? '' : '<p class="notice">這組示範帳號目前沒有紀錄。</p>')}</div>
+    ${state.feedback ? `<p class="notice" role="status">${esc(state.feedback)}</p>` : ''}
+    <div class="actions">${button('登出', 'logout', 'button-outline')}${button('返回導引', 'close-records', 'button-primary')}</div>
+  </div>`;
+}
+
+const screens = { input: inputScreen, check: checkScreen, question: questionScreen, result: resultScreen, urgent: urgentScreen, unsupported: unsupportedScreen };
+
+function render(focus = false) {
+  const retainHeading = document.activeElement?.id === 'screen-title';
+  const step = ['input', 'check', 'question', 'result'].indexOf(state.step);
+  document.querySelector('#side-steps').innerHTML = STEPS.map((label, idx) =>
+    `<li ${idx === step && !state.viewingRecords ? 'aria-current="step"' : ''}><span class="step-no">${idx + 1}</span>${label}</li>`).join('');
+  document.querySelector('#session-label').textContent = service.DEMO_ACCOUNTS[state.account] ?? '';
+  view.innerHTML = state.viewingRecords ? recordsScreen() : screens[state.step]();
+  if (focus || retainHeading) view.querySelector('#screen-title')?.focus({ preventScroll: true });
+  if (focus && window.innerWidth < 832) view.scrollIntoView({ block: 'nearest' });
+}
+
+function go(step, focus = true) {
+  state.step = step;
+  state.feedback = '';
+  render(focus);
+}
+
+async function refreshEducation() {
+  const version = ++state.educationVersion;
+  if (!state.account) {
+    state.education = { status: 'guest' };
+    render();
+    return;
+  }
+  state.education = { status: 'loading' };
+  render();
+  let result;
+  try { result = await service.getEducation(state.account, state.fields); }
+  catch { result = { status: 'unavailable' }; }
+  if (version !== state.educationVersion || state.step !== 'result') return;
+  state.education = result;
+  if (!state.viewingRecords) render();
+}
+
+function urgentFrom(returnStep) {
+  ++state.educationVersion;
+  state.urgentReturn = returnStep;
+  go('urgent');
+}
+
+function continueFlow() {
+  if (hasUrgentField(state.fields)) return urgentFrom('check');
+  if (state.fields.symptom !== '頭痛') return go('unsupported');
+  state.question = nextQuestion(state.fields);
+  if (state.question) return go('question');
+  state.education = { status: state.account ? 'loading' : 'guest' };
+  go('result');
+  void refreshEducation();
+}
+
+function report(text) {
+  state.feedback = text;
+  announce(text);
+  render();
+}
+
+function openDialog(contents) {
+  if (dialog.open) dialog.close();
+  dialogBody.innerHTML = contents;
+  dialog.showModal();
+}
+
+function confirmation(title, message, confirmText, action, extra = '', variant = 'button-primary') {
+  openDialog(`<h2 id="dialog-title">${title}</h2><p class="muted">${message}</p><div class="dialog-actions">
+    ${button('取消', 'cancel-dialog', 'button-outline')}${button(confirmText, action, variant, extra)}</div>`);
+}
+
+function loginDialog(afterSave = false) {
+  openDialog(`<h2 id="dialog-title">模擬 Google 登入</h2>
+    <p class="muted">請選示範身分。這個流程使用瀏覽器內的模擬服務。</p>
+    <div class="account-options">
+      ${Object.entries(service.DEMO_ACCOUNTS).map(([id, label]) => button(label, 'choose-account', 'button-outline', `data-account="${id}" data-save="${afterSave}"`)).join('')}
+    </div><div class="dialog-actions">${button('取消', 'cancel-dialog')}</div>`);
+}
+
+function saveDialog() {
+  if (!state.account) return loginDialog(true);
+  confirmation('儲存這筆示範紀錄', `摘要將存到目前瀏覽器的${service.DEMO_ACCOUNTS[state.account]}。`, '確認儲存', 'confirm-save');
+}
+
+function editField(key) {
+  const options = key === 'symptom' ? ['頭痛', '不確定'] : QUESTIONS.find(item => item.key === key).options;
+  const current = fieldValue(state.fields, key);
+  openDialog(`<h2 id="dialog-title">修改${FIELD_LABELS[key]}</h2>
+    <form id="edit-field-form" class="form-stack" data-key="${key}">
+      <div><label for="field-option" class="inline-label">${FIELD_LABELS[key]}</label>
+      <select id="field-option" name="field">
+        <option value="keep">保留目前值（${esc(current)}）</option>
+        <option value="">清除欄位</option>
+        ${options.map(option => `<option value="${esc(option)}">${esc(option)}</option>`).join('')}
+      </select></div>
+      <div class="dialog-actions">${button('取消', 'cancel-dialog', 'button-outline')}<button class="button button-primary" type="submit">儲存修改</button></div>
+    </form>`);
+}
+
+async function copySummary() {
+  const item = state.selectedRecord ?? state;
+  try {
+    await navigator.clipboard.writeText(formatSummary(item.fields, item.notes));
+    report('已複製就醫摘要。');
+  } catch {
+    openDialog(`<h2 id="dialog-title">複製就醫摘要</h2>
+    <p class="muted">請選取並複製下方文字。</p><textarea aria-label="可複製的摘要" readonly>${esc(formatSummary(item.fields, item.notes))}</textarea>
+    <div class="dialog-actions">${button('關閉', 'cancel-dialog', 'button-outline')}</div>`);
+    const textarea = dialogBody.querySelector('textarea');
+    textarea.focus();
+    textarea.select();
+  }
+}
+
+document.addEventListener('submit', event => {
+  const form = event.target;
+  event.preventDefault();
+  const data = new FormData(form);
+  if (form.id === 'describe-form') {
+    if (!state.raw.trim()) {
+      state.issue = '請輸入症狀描述，或帶入一個虛構案例。';
+      render();
+      document.querySelector('#symptom').focus();
+      return;
+    }
+    state.issue = '';
+    const analysis = extractSymptoms(state.raw);
+    if (analysis.urgent) return urgentFrom('input');
+    if (state.raw !== state.previousRaw) {
+      state.fields = analysis.fields;
+      state.previousRaw = state.raw;
+      state.recordId = null;
+      state.notes = '';
+    }
+    go(state.fields.symptom === '頭痛' ? 'check' : 'unsupported');
+  }
+  if (form.id === 'question-form') {
+    state.fields = applyAnswer(state.fields, state.question.key, data.get('answer'));
+    continueFlow();
+  }
+  if (form.id === 'edit-field-form') {
+    const value = data.get('field');
+    if (value !== 'keep') state.fields = applyAnswer(state.fields, form.dataset.key, value);
+    dialog.close();
+    if (hasUrgentField(state.fields)) urgentFrom('check');
+    else go('check');
+  }
+  if (form.id === 'notes-form') {
+    const notes = String(data.get('notes') ?? '').trim();
+    dialog.close();
+    if (extractSymptoms(notes).urgent) return urgentFrom('result');
+    state.notes = notes;
+    report('已更新摘要。');
+  }
+});
+
+document.addEventListener('input', event => {
+  if (event.target.id !== 'symptom') return;
+  state.raw = event.target.value;
+  if (state.issue) {
+    state.issue = '';
+    document.querySelector('#input-issue')?.remove();
+    event.target.setAttribute('aria-describedby', 'input-help');
+    event.target.removeAttribute('aria-invalid');
+  }
+  document.querySelector('#char-count').textContent = `${state.raw.length} / 240`;
+});
+
+const actions = {
+  sample(control) {
+    state.raw = EXAMPLES[control.dataset.case];
+    state.issue = '';
+    go('input', false);
+    document.querySelector('#symptom').focus();
+  },
+  input: () => go('input'),
+  check: () => go('check'),
+  continue: continueFlow,
+  'edit-field': control => editField(control.dataset.key),
+  'edit-summary'() {
+    openDialog(`<h2 id="dialog-title">編輯就醫摘要</h2><p class="muted">可返回核對欄位，或為這個虛構案例補充重點。</p>
+      <form id="notes-form" class="form-stack">
+        <div><label class="inline-label" for="notes">補充重點</label><textarea id="notes" name="notes" maxlength="240">${esc(state.notes)}</textarea></div>
+        <div class="dialog-actions">${button('返回核對欄位', 'edit-result-fields', 'button-outline')}<button class="button button-primary" type="submit">儲存摘要修改</button></div>
+      </form>`);
+  },
+  'edit-result-fields'() { dialog.close(); go('check'); },
+  'emergency-info'() {
+    openDialog(`<h2 id="dialog-title">緊急就醫資訊</h2>${urgentContent().replace('id="screen-title"', '')}
+      <div class="dialog-actions">${button('關閉', 'cancel-dialog', 'button-outline')}</div>`);
+  },
+  'urgent-back': () => go(state.urgentReturn),
+  restart() {
+    ++state.educationVersion;
+    Object.assign(state, { raw: '', previousRaw: null, fields: {}, notes: '', issue: '', recordId: null });
+    go('input');
+  },
+  records() {
+    Object.assign(state, { viewingRecords: true, selectedRecord: null, feedback: '' });
+    render(true);
+  },
+  'close-records'() {
+    Object.assign(state, { viewingRecords: false, selectedRecord: null, feedback: '' });
+    render(true);
+  },
+  'close-record-detail'() { state.selectedRecord = null; state.feedback = ''; render(true); },
+  login: () => loginDialog(),
+  'cancel-dialog': () => dialog.close(),
+  'choose-account'(control) {
+    dialog.close();
+    try { state.account = service.signIn(control.dataset.account); }
+    catch { return report('此瀏覽器無法建立模擬登入狀態。'); }
+    state.feedback = '';
+    if (state.step === 'result') void refreshEducation();
+    else render(true);
+    if (control.dataset.save === 'true') saveDialog();
+  },
+  logout() {
+    try { service.signOut(); }
+    catch { return report('此瀏覽器無法清除模擬登入狀態。'); }
+    ++state.educationVersion;
+    Object.assign(state, { account: null, selectedRecord: null, education: { status: 'guest' }, feedback: '' });
+    render(true);
+  },
+  copy: copySummary,
+  save: saveDialog,
+  'confirm-save'() {
+    dialog.close();
+    if (state.step !== 'result' || state.viewingRecords) return;
+    state.recordId ??= globalThis.crypto.randomUUID?.() ?? `demo-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    try {
+      service.saveRecord(state.account, {
+        id: state.recordId, schemaVersion: 1, fields: state.fields, notes: state.notes,
+        sourceIds: Array.from(new Set(['headache', 'clinic', ...(state.education.sourceIds ?? [])])),
+      });
+      report('已儲存。你可以在「我的紀錄」查看。');
+    } catch { report('無法儲存於此瀏覽器。仍可複製摘要。'); }
+  },
+  'open-record'(control) {
+    try { state.selectedRecord = service.listRecords(state.account).find(item => item.id === control.dataset.id) ?? null; }
+    catch { return report('目前無法開啟此紀錄。'); }
+    state.feedback = '';
+    render(true);
+  },
+  'remove-record'(control) {
+    confirmation('刪除這筆紀錄', '這筆示範摘要會從目前瀏覽器的帳號紀錄移除。', '確認刪除', 'confirm-remove',
+      `data-id="${esc(control.dataset.id)}"`, 'button-danger');
+  },
+  'confirm-remove'(control) {
+    const id = control.dataset.id;
+    dialog.close();
+    try { service.deleteRecord(state.account, id); report('已刪除這筆紀錄。'); }
+    catch { report('目前無法刪除這筆紀錄。'); }
+  },
+};
+
+document.addEventListener('click', event => {
+  const control = event.target.closest('[data-action]');
+  if (control) actions[control.dataset.action]?.(control);
+});
+
+render();

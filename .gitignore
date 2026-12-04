@@ -1,0 +1,6 @@
+/submission/
+/dev/
+.env
+.env.*
+*.log
+node_modules/

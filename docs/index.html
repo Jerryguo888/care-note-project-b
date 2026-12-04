@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="CARE NOTE 課堂原型。用虛構頭痛案例練習整理看診摘要與查找衛教來源。">
+  <meta name="theme-color" content="#f4f6ec">
+  <title>CARE NOTE｜看診資訊整理</title>
+  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="./" aria-label="CARE NOTE 首頁"><img src="./mark.svg" alt="" width="36" height="36">CARE NOTE</a>
+      <div class="header-actions">
+        <span class="session-label" id="session-label"></span>
+        <button class="button button-outline record-button" type="button" data-action="records">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg>
+          我的紀錄
+        </button>
+      </div>
+    </div>
+  </header>
+  <main class="layout">
+    <aside class="guide" aria-labelledby="guide-title">
+      <div class="guide-hero">
+        <div class="orbit" aria-hidden="true"></div>
+        <p class="eyebrow">成人頭痛・課堂示範</p>
+        <h1 id="guide-title">今天哪裡<br>不舒服？</h1>
+        <p>從症狀描述到就醫摘要，一次補齊一項資訊。</p>
+      </div>
+      <div class="guide-steps">
+        <h2>你的進度</h2>
+        <ol id="side-steps" class="steps"></ol>
+      </div>
+      <button class="workflow-alert" type="button" data-action="emergency-info">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 3 20h18L12 4Zm0 6v4m0 3h.01"/></svg>
+        查看緊急就醫資訊
+      </button>
+    </aside>
+    <section id="view" class="view" aria-label="看診資訊整理">
+      <p>正在載入 CARE NOTE。</p>
+      <noscript>請啟用 JavaScript 以使用課堂導引。</noscript>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <span>CARE NOTE</span>
+    <p>課堂原型 · 請使用虛構案例。就醫判斷請由醫療專業人員評估。</p>
+  </footer>
+  <div id="announcement" class="visually-hidden" role="status" aria-live="polite"></div>
+  <dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-body"></div></dialog>
+</body>
+</html>
