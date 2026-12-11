@@ -142,6 +142,7 @@ function resultScreen() {
     <div class="actions">
       ${button('重新開始', 'restart')}
       ${button('複製摘要', 'copy', 'button-outline')}
+      ${button('存到雲端', 'cloud-save', 'button-outline')}
       ${button('儲存紀錄', 'save', 'button-primary')}
     </div>
   </div>`;
@@ -175,7 +176,7 @@ const dateLabel = value => new Intl.DateTimeFormat('zh-TW', { dateStyle: 'short'
 function recordsScreen() {
   if (!state.account) {
     return `<div class="screen">${head(null, '我的紀錄', '選擇示範帳號以體驗儲存與查閱。無需輸入 Google 帳號或密碼。')}
-      <div class="actions">${button('返回導引', 'close-records', 'button-outline')}${button('模擬 Google 登入', 'login', 'button-primary')}</div>
+      <div class="actions">${button('返回導引', 'close-records', 'button-outline')}${button('Google 雲端紀錄', 'cloud-records', 'button-outline')}${button('模擬 Google 登入', 'login', 'button-primary')}</div>
     </div>`;
   }
   if (state.selectedRecord) {
@@ -198,7 +199,7 @@ function recordsScreen() {
       ${button('刪除', 'remove-record', '', `data-id="${esc(record.id)}"`)}</div>
     </article>`).join('') || (failure ? '' : '<p class="notice">這組示範帳號目前沒有紀錄。</p>')}</div>
     ${state.feedback ? `<p class="notice" role="status">${esc(state.feedback)}</p>` : ''}
-    <div class="actions">${button('登出', 'logout', 'button-outline')}${button('返回導引', 'close-records', 'button-primary')}</div>
+    <div class="actions">${button('登出', 'logout', 'button-outline')}${button('Google 雲端紀錄', 'cloud-records', 'button-outline')}${button('返回導引', 'close-records', 'button-primary')}</div>
   </div>`;
 }
 
@@ -282,6 +283,20 @@ function loginDialog(afterSave = false) {
 function saveDialog() {
   if (!state.account) return loginDialog(true);
   confirmation('儲存這筆示範紀錄', `摘要將存到目前瀏覽器的${service.DEMO_ACCOUNTS[state.account]}。`, '確認儲存', 'confirm-save');
+}
+
+function summaryId() {
+  state.recordId ??= globalThis.crypto.randomUUID?.() ?? `demo-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return state.recordId;
+}
+
+async function showCloud(draft) {
+  try {
+    const { openCloudRecords } = await import('./cloud-ui.js');
+    openCloudRecords(draft);
+  } catch {
+    confirmation('雲端服務暫時無法開啟', '請稍後重試，或使用瀏覽器內的示範紀錄。', '關閉', 'cancel-dialog');
+  }
 }
 
 function editField(key) {
@@ -426,13 +441,14 @@ const actions = {
   },
   copy: copySummary,
   save: saveDialog,
+  'cloud-records': () => { void showCloud(); },
+  'cloud-save': () => { void showCloud({ id: summaryId(), fields: state.fields }); },
   'confirm-save'() {
     dialog.close();
     if (state.step !== 'result' || state.viewingRecords) return;
-    state.recordId ??= globalThis.crypto.randomUUID?.() ?? `demo-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     try {
       service.saveRecord(state.account, {
-        id: state.recordId, schemaVersion: 1, fields: state.fields, notes: state.notes,
+        id: summaryId(), schemaVersion: 1, fields: state.fields, notes: state.notes,
         sourceIds: Array.from(new Set(['headache', 'clinic', ...(state.education.sourceIds ?? [])])),
       });
       report('已儲存。你可以在「我的紀錄」查看。');

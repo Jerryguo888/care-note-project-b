@@ -123,8 +123,10 @@ input[type=radio] { width: 1.05rem; height: 1.05rem; accent-color: var(--forest)
 .site-footer > span { font-weight: 800; white-space: nowrap; }
 dialog { border: 1px solid #cfddcc; border-radius: 1.15rem; padding: 1.1rem; width: min(calc(100% - 2rem), 27rem); color: var(--ink); box-shadow: 0 1rem 4rem #0d342a38; }
 dialog::backdrop { background: #0d302c72; }
-#dialog-body { display: grid; gap: .85rem; }
-#dialog-body > h2 { font-size: 1.375rem; }
+#dialog-body, #cloud-dialog[open] { display: grid; gap: .85rem; }
+#dialog-body > h2, #cloud-dialog > h2 { font-size: 1.375rem; }
+#cloud-content details { min-width: 0; }
+#cloud-content details p { white-space: pre-line; }
 .dialog-actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: end; }
 .account-options { display: grid; gap: .5rem; }
 .account-options .button { justify-content: flex-start; }

@@ -45,6 +45,14 @@ function strongest(states) {
 
 const digits = { 一: '1', 兩: '2', 二: '2', 三: '3', 四: '4', 五: '5', 六: '6', 七: '7', 八: '8', 九: '9', 十: '10' };
 
+function durationCount(value) {
+  if (/^[0-9]{1,3}$/.test(value)) return Number(value);
+  if (Object.hasOwn(digits, value)) return Number(digits[value]);
+  const tens = value.match(/^([二三四五六七八九])?十([一二三四五六七八九])?$/);
+  if (!tens) return null;
+  return 10 * Number(digits[tens[1]] ?? 1) + Number(digits[tens[2]] ?? 0);
+}
+
 export function extractSymptoms(input) {
   const text = input.normalize('NFKC').trim();
   const main = strongest(recognized(text, headache));
@@ -54,15 +62,16 @@ export function extractSymptoms(input) {
     ['整個頭部', /整(?:個|顆)?頭|全(?:頭|部頭痛)|兩側頭|雙側頭/g],
     ['後腦勺', /後(?:腦勺?|頭)(?:很)?(?:痛|疼)?/g],
   ].filter(([, pattern]) => recognized(text, pattern).includes('present')).map(([label]) => label);
-  const duration = text.match(/(\d{1,2}|[一兩二三四五六七八九十])\s*(?:個)?\s*(天|週|星期|禮拜|小時)/);
+  const duration = text.match(/([0-9零〇一兩二三四五六七八九十百千萬]+)\s*(?:個)?\s*(天|週|星期|禮拜|小時)/);
+  const count = duration ? durationCount(duration[1]) : null;
   const associated = symptomTerms
     .map(([label, pattern]) => ({ label, status: strongest(recognized(text, pattern)) }))
     .filter(entry => entry.status);
   if (!associated.length && /沒(?:有)?其他(?:症狀|不舒服)|沒有伴隨症狀/.test(text)) {
     associated.push({ label: '其他症狀', status: 'absent' });
   }
-  const durationText = duration
-    ? `約 ${digits[duration[1]] ?? duration[1]} ${({ 星期: '週', 禮拜: '週' })[duration[2]] ?? duration[2]}`
+  const durationText = count > 0
+    ? `約 ${count} ${({ 星期: '週', 禮拜: '週' })[duration[2]] ?? duration[2]}`
     : /今天|今早|今晨/.test(text) ? '今天開始' : /反覆|常常|時常/.test(text) ? '反覆發作' : null;
   return {
     fields: {

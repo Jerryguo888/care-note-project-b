@@ -1,0 +1,45 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owns(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function validAssociated(entry) {
+      return entry is map && entry.keys().hasOnly(['label', 'status'])
+        && entry.label in ['噁心', '嘔吐', '畏光', '頭暈', '其他症狀', '不確定', '說話不清或單側無力']
+        && entry.status in ['present', 'absent', 'uncertain']
+        && !(entry.label == '說話不清或單側無力' && entry.status == 'present');
+    }
+
+    function validFields(fields) {
+      let entries = fields.associated;
+      return fields is map && fields.keys().hasOnly(['symptom', 'site', 'duration', 'associated'])
+        && fields.symptom == '頭痛'
+        && fields.site in ['左側頭部', '右側頭部', '整個頭部', '後腦勺', '不確定']
+        && fields.duration is string
+        && (fields.duration in ['今天開始', '約 1–3 天', '約 4–7 天', '超過一週', '反覆發作', '不確定']
+          || fields.duration.matches('約 [1-9][0-9]{0,2} (天|週|小時)'))
+        && entries is list && entries.size() >= 1 && entries.size() <= 5
+        && validAssociated(entries[0])
+        && (entries.size() < 2 || validAssociated(entries[1]))
+        && (entries.size() < 3 || validAssociated(entries[2]))
+        && (entries.size() < 4 || validAssociated(entries[3]))
+        && (entries.size() < 5 || validAssociated(entries[4]));
+    }
+
+    function validRecord(data) {
+      return data.keys().hasOnly(['schemaVersion', 'fields', 'sourceIds', 'createdAt'])
+        && data.schemaVersion == 1 && data.sourceIds == ['headache', 'clinic']
+        && data.createdAt is timestamp && validFields(data.fields);
+    }
+
+    match /users/{uid}/summaries/{recordId} {
+      allow read, delete: if owns(uid);
+      allow create: if owns(uid) && validRecord(request.resource.data)
+        && request.resource.data.createdAt == request.time;
+      allow update: if owns(uid) && validRecord(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+  }
+}
