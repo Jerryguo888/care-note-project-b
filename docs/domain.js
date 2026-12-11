@@ -60,7 +60,7 @@ export function extractSymptoms(input) {
     ['左側頭部', /左(?:側|邊)(?:的)?(?:頭|太陽穴)|頭(?:部)?左(?:側|邊)/g],
     ['右側頭部', /右(?:側|邊)(?:的)?(?:頭|太陽穴)|頭(?:部)?右(?:側|邊)/g],
     ['整個頭部', /整(?:個|顆)?頭|全(?:頭|部頭痛)|兩側頭|雙側頭/g],
-    ['後腦勺', /後(?:腦勺?|頭)(?:很)?(?:痛|疼)?/g],
+    ['後腦勺', /後腦勺?|(?<![\p{L}\p{N}])後頭/gu],
   ].filter(([, pattern]) => recognized(text, pattern).includes('present')).map(([label]) => label);
   const duration = text.match(/([0-9零〇一兩二三四五六七八九十百千萬]+)\s*(?:個)?\s*(天|週|星期|禮拜|小時)/);
   const count = duration ? durationCount(duration[1]) : null;
