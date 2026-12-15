@@ -5,6 +5,7 @@ export const EXAMPLES = Object.freeze({
 });
 
 export const STEPS = ['症狀描述', '確認資訊', '補充資訊', '就醫資訊'];
+export const SITES = Object.freeze(['左側頭部', '右側頭部', '整個頭部', '後腦勺', NOT_SURE]);
 const symptomTerms = [
   ['噁心', /想吐|反胃|噁心|惡心/g],
   ['嘔吐', /嘔吐|吐了|吐過|吐出|有吐|在吐|吐過了/g],
@@ -16,7 +17,7 @@ const headache = /頭(?:很|好|超|有點|部)?(?:在)?[痛疼]|偏頭痛|後�
 const urgentHeadache = /(?:突然|猛然|一下子)(?:來了|開始|出現|覺得|就)?(?:非常|很|極)?劇烈(?:的)?頭痛|頭痛(?:突然|一下子)(?:變得|變|就)?(?:非常|極)?劇烈|(?:雷擊般|像被重擊)(?:的)?頭痛/g;
 
 export const QUESTIONS = Object.freeze([
-  { key: 'site', label: '疼痛位置', prompt: '頭痛主要在哪裡？', options: ['左側頭部', '右側頭部', '整個頭部', '後腦勺', NOT_SURE] },
+  { key: 'site', label: '疼痛位置', prompt: '頭痛主要在哪裡？', options: SITES },
   { key: 'duration', label: '持續時間', prompt: '這次頭痛持續多久了？', options: ['今天開始', '約 1–3 天', '約 4–7 天', '超過一週', '反覆發作', NOT_SURE] },
   { key: 'associated', label: '伴隨症狀', prompt: '還有其他不舒服嗎？', options: ['噁心', '嘔吐', '畏光', '頭暈', '說話不清或單側無力', '沒有其他症狀', NOT_SURE] },
 ]);
@@ -76,7 +77,7 @@ export function extractSymptoms(input) {
   return {
     fields: {
       symptom: main === 'present' ? '頭痛' : main === 'uncertain' ? NOT_SURE : null,
-      site: location.length === 1 ? location[0] : null,
+      site: location.join('、') || null,
       duration: durationText,
       associated: associated.length ? associated : null,
     },
@@ -103,6 +104,11 @@ export function fieldValue(fields, key) {
 
 export function applyAnswer(fields, key, value) {
   let normalized = value || null;
+  if (key === 'site') {
+    const selected = Array.isArray(value) ? value : (value ?? '').split('、');
+    const places = SITES.filter(site => site !== NOT_SURE && selected.includes(site));
+    normalized = places.join('、') || (selected.includes(NOT_SURE) ? NOT_SURE : null);
+  }
   if (key === 'associated' && value) {
     const absent = value === '沒有其他症狀';
     normalized = [{

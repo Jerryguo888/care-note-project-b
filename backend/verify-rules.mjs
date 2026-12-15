@@ -49,6 +49,16 @@ try {
   const createdAt = original.fields.createdAt;
   assert.equal((await write(a, { ...fields, createdAt })).status, 200, 'Owner can update while keeping createdAt');
   assert.deepEqual((await (await request(relativePath, 'GET', a)).json()).fields.createdAt, createdAt);
+  const withSite = site => ({ ...fields, createdAt, fields: { mapValue: {
+    fields: { ...fields.fields.mapValue.fields, site: stringValue(site) },
+  } } });
+  const combinedSite = '左側頭部、右側頭部、整個頭部、後腦勺';
+  assert.equal((await write(a, withSite(combinedSite))).status, 200, 'Owner can store multiple sites');
+  const combined = await (await request(relativePath, 'GET', a)).json();
+  assert.equal(combined.fields.fields.mapValue.fields.site.stringValue, combinedSite);
+  for (const invalid of ['左側頭部、左側頭部', '左側頭部、不確定', '未知位置', '後腦勺、']) {
+    assert.equal((await write(a, withSite(invalid))).status, 403, `Invalid site rejected: ${invalid}`);
+  }
   assert.equal((await write(a, { ...fields, createdAt, notes: stringValue('Fictional text') })).status, 403);
   assert.equal((await write(a, { ...fields, createdAt: { timestampValue: '2026-01-01T00:00:00Z' } })).status, 403);
   assert.equal((await request(relativePath, 'GET')).status, 403, 'Anonymous read denied');

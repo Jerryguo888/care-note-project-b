@@ -1,11 +1,9 @@
 import {
-  EXAMPLES, FIELD_LABELS, QUESTIONS, STEPS, applyAnswer, extractSymptoms, fieldValue, formatSummary, hasUrgentField, nextQuestion,
+  EXAMPLES, FIELD_LABELS, NOT_SURE, QUESTIONS, SITES, STEPS, applyAnswer, extractSymptoms, fieldValue, formatSummary, hasUrgentField, nextQuestion,
 } from './domain.js';
 import * as service from './services.js';
 
 const icons = {
-  shield: '<path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>',
-  check: '<path d="m5 12 4 4L19 6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   link: '<path d="M13 5h6v6m0-6-8 8m7 0v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   tag: '<path d="M4 4h7l8 8a2 2 0 0 1 0 3l-4 4a2 2 0 0 1-3 0l-8-8V4Z"/><path d="M8 8h.01"/>',
@@ -54,7 +52,7 @@ function head(step, heading, description) {
     <span>${step} / 4　${STEPS[step - 1]}</span>
     <span class="progress-segments" aria-hidden="true">${STEPS.map((_, index) => `<i class="${index < step ? 'on' : ''}"></i>`).join('')}</span>
   </div>` : '';
-  return `<header class="screen-head">${progress}<h2 id="screen-title" tabindex="-1">${heading}</h2><p>${description}</p></header>`;
+  return `<header class="screen-head">${progress}<h2 id="screen-title" tabindex="-1">${heading}</h2>${description ? `<p>${description}</p>` : ''}</header>`;
 }
 
 function sourceCard(id, detail = '') {
@@ -68,18 +66,17 @@ function sourceCard(id, detail = '') {
 
 function inputScreen() {
   return `<form id="describe-form" class="screen" novalidate>
-    ${head(1, '用一句話描述症狀', '寫下頭痛的部位、時間，或一起出現的不舒服。')}
+    ${head(1, '用一句話描述症狀')}
     <div class="form-stack">
       <div><label class="inline-label" for="symptom">你的症狀描述</label>
       <textarea id="symptom" name="symptom" aria-describedby="input-help${state.issue ? ' input-issue' : ''}" ${state.issue ? 'aria-invalid="true"' : ''} maxlength="240" placeholder="例如：這兩天頭很痛，而且有點想吐。">${esc(state.raw)}</textarea></div>
-      <div class="text-meta"><span id="input-help">原始文字留在目前頁面</span><span id="char-count">${state.raw.length} / 240</span></div>
+      <div class="text-meta"><span id="input-help">請使用虛構案例。</span><span id="char-count">${state.raw.length} / 240</span></div>
       ${state.issue ? `<p id="input-issue" class="field-error">${esc(state.issue)}</p>` : ''}
     </div>
     <div class="samples">
       ${button(`${icon('plus')} 帶入頭痛案例`, 'sample', 'button-outline', 'data-case="regular"')}
       ${button('帶入警訊案例', 'sample', '', 'data-case="urgent"')}
     </div>
-    <p class="notice">${icon('shield')}<span>請使用虛構案例，避免輸入姓名、聯絡方式或真實病歷。</span></p>
     <div class="actions"><button class="button button-primary" type="submit">整理症狀</button></div>
   </form>`;
 }
@@ -88,30 +85,42 @@ const fieldIcons = { symptom: 'tag', associated: 'pulse', duration: 'clock', sit
 
 function checkScreen() {
   return `<div class="screen">
-    ${head(2, '確認整理出的資訊', '如果辨識結果和描述不同，可以逐項修改。')}
+    ${head(2, '確認整理出的資訊')}
     <div class="fields">${Object.entries(FIELD_LABELS).map(([key, title]) => `<div class="field-row">
       <i class="field-icon">${icon(fieldIcons[key])}</i>
       <div><span>${title}</span><strong>${esc(fieldValue(state.fields, key))}</strong></div>
       ${button('修改', 'edit-field', '', `data-key="${key}" aria-label="修改${title}"`)}
     </div>`).join('')}</div>
-    <p class="notice">${icon('check')}<span>確認後只會詢問還沒填寫的項目。</span></p>
     <div class="actions">${button('返回描述', 'input', 'button-outline')}${button('確認並繼續', 'continue', 'button-primary')}</div>
   </div>`;
+}
+
+function siteOptions(selected = '') {
+  const sites = selected.split('、');
+  return `<fieldset class="options" data-site-options>
+    <legend>疼痛位置（可複選）</legend>
+    ${SITES.map(site => `<label class="option">
+      <input type="checkbox" name="site" value="${esc(site)}" ${sites.includes(site) ? 'checked' : ''}>
+      <span>${esc(site)}</span>
+    </label>`).join('')}
+  </fieldset>`;
 }
 
 function questionScreen() {
   const question = state.question;
   const known = Object.keys(FIELD_LABELS).filter(key => state.fields[key]);
-  return `<form id="question-form" class="screen">
-    ${head(3, question.prompt, '選擇最符合的描述，也可以選「不確定」。')}
-    <div class="known"><strong>已確認的資訊</strong><div class="chips">${known.map(key => `<span class="chip">${esc(fieldValue(state.fields, key))}</span>`).join('')}</div></div>
-    <fieldset class="options">
+  const choices = question.key === 'site' ? `${siteOptions()}
+    <p id="site-issue" class="field-error" role="alert" hidden>請選擇至少一個位置或「不確定」。</p>` : `<fieldset class="options">
       <legend class="visually-hidden">${question.label}</legend>
       ${question.options.map((option, idx) => `<label class="option">
         <input type="radio" name="answer" value="${esc(option)}" ${idx === 0 ? 'required' : ''}>
         <span>${esc(option)}</span>
       </label>`).join('')}
-    </fieldset>
+    </fieldset>`;
+  return `<form id="question-form" class="screen">
+    ${head(3, question.prompt)}
+    <div class="known"><strong>已確認的資訊</strong><div class="chips">${known.map(key => `<span class="chip">${esc(fieldValue(state.fields, key))}</span>`).join('')}</div></div>
+    ${choices}
     <div class="actions">${button('返回核對', 'check', 'button-outline')}<button class="button button-primary" type="submit">確認這個答案</button></div>
   </form>`;
 }
@@ -128,14 +137,12 @@ function educationState() {
   const { status, points } = state.education;
   if (status === 'loading') return '<p class="field-help" role="status">正在載入模擬衛教內容。</p>';
   if (status === 'ok') return `<p class="field-help">模擬衛教整理</p>${sourceCard('headache', points?.[0]?.text ?? '')}`;
-  const hint = status === 'unavailable' || status === 'no-sources'
-    ? '目前無法取得模擬衛教結果，可直接查看原文。' : '可直接查閱原文，或使用示範帳號體驗衛教整理。';
-  return `<p class="field-help">${hint}</p>${sourceCard('headache')}`;
+  return sourceCard('headache');
 }
 
 function resultScreen() {
   return `<div class="screen">
-    ${head(4, '看診前可以準備這些', '核對摘要後可以複製，也可點開院所提供的原始資料。')}
+    ${head(4, '看診前可以準備這些')}
     ${summaryCard(state.fields, state.notes, true)}
     <section class="sources"><h3>衛教與院所查詢</h3>${educationState()}${sourceCard('clinic', service.SOURCES.clinic.detail)}</section>
     ${state.feedback ? `<p class="notice" role="status">${esc(state.feedback)}</p>` : ''}
@@ -152,7 +159,7 @@ function urgentContent() {
   return `<div class="urgent-banner">
     ${icon('alert')}
     <h2 id="screen-title" tabindex="-1">請優先查看緊急就醫資訊</h2>
-    <p>若現實中出現突發的說話不清、單側肢體無力或前所未有的劇烈頭痛，請立即求助。這個畫面使用課堂示範規則。</p>
+    <p>若出現突發的說話不清、單側肢體無力或前所未有的劇烈頭痛，請立即求助。</p>
   </div>
   <a class="button button-danger" href="tel:119">撥打 119</a>
   ${sourceCard('urgent')}`;
@@ -165,7 +172,7 @@ function urgentScreen() {
 
 function unsupportedScreen() {
   return `<div class="screen">
-    ${head(null, '這個案例在目前示範範圍之外', '課堂原型支援成人頭痛情境。可改用範例，或直接查看院所的門診查詢入口。')}
+    ${head(null, '這個案例在目前示範範圍之外', '目前支援成人頭痛。')}
     ${sourceCard('clinic')}
     <div class="actions">${button('返回描述', 'input', 'button-outline')}${button('帶入頭痛案例', 'sample', 'button-primary', 'data-case="regular"')}</div>
   </div>`;
@@ -302,14 +309,15 @@ async function showCloud(draft) {
 function editField(key) {
   const options = key === 'symptom' ? ['頭痛', '不確定'] : QUESTIONS.find(item => item.key === key).options;
   const current = fieldValue(state.fields, key);
-  openDialog(`<h2 id="dialog-title">修改${FIELD_LABELS[key]}</h2>
-    <form id="edit-field-form" class="form-stack" data-key="${key}">
-      <div><label for="field-option" class="inline-label">${FIELD_LABELS[key]}</label>
+  const choices = key === 'site' ? siteOptions(state.fields.site ?? '') : `<div><label for="field-option" class="inline-label">${FIELD_LABELS[key]}</label>
       <select id="field-option" name="field">
         <option value="keep">保留目前值（${esc(current)}）</option>
         <option value="">清除欄位</option>
         ${options.map(option => `<option value="${esc(option)}">${esc(option)}</option>`).join('')}
-      </select></div>
+      </select></div>`;
+  openDialog(`<h2 id="dialog-title">修改${FIELD_LABELS[key]}</h2>
+    <form id="edit-field-form" class="form-stack" data-key="${key}">
+      ${choices}
       <div class="dialog-actions">${button('取消', 'cancel-dialog', 'button-outline')}<button class="button button-primary" type="submit">儲存修改</button></div>
     </form>`);
 }
@@ -352,12 +360,22 @@ document.addEventListener('submit', event => {
     go(state.fields.symptom === '頭痛' ? 'check' : 'unsupported');
   }
   if (form.id === 'question-form') {
-    state.fields = applyAnswer(state.fields, state.question.key, data.get('answer'));
+    const key = state.question.key;
+    const value = key === 'site' ? data.getAll('site') : data.get('answer');
+    if (key === 'site' && !value.length) {
+      const first = form.querySelector('input[name="site"]');
+      form.querySelector('#site-issue').hidden = false;
+      first.setAttribute('aria-describedby', 'site-issue');
+      first.focus();
+      return;
+    }
+    state.fields = applyAnswer(state.fields, key, value);
     continueFlow();
   }
   if (form.id === 'edit-field-form') {
-    const value = data.get('field');
-    if (value !== 'keep') state.fields = applyAnswer(state.fields, form.dataset.key, value);
+    const key = form.dataset.key;
+    const value = key === 'site' ? data.getAll('site') : data.get('field');
+    if (value !== 'keep') state.fields = applyAnswer(state.fields, key, value);
     dialog.close();
     if (hasUrgentField(state.fields)) urgentFrom('check');
     else go('check');
@@ -368,6 +386,21 @@ document.addEventListener('submit', event => {
     if (extractSymptoms(notes).urgent) return urgentFrom('result');
     state.notes = notes;
     report('已更新摘要。');
+  }
+});
+
+document.addEventListener('change', event => {
+  const input = event.target;
+  const group = input.closest('[data-site-options]');
+  if (!group || input.name !== 'site' || !input.checked) return;
+  const choices = group.querySelectorAll('input[name="site"]');
+  for (const choice of choices) {
+    if (choice !== input && (input.value === NOT_SURE || choice.value === NOT_SURE)) choice.checked = false;
+  }
+  const issue = input.form.querySelector('#site-issue');
+  if (issue) {
+    issue.hidden = true;
+    choices[0].removeAttribute('aria-describedby');
   }
 });
 
@@ -395,7 +428,7 @@ const actions = {
   continue: continueFlow,
   'edit-field': control => editField(control.dataset.key),
   'edit-summary'() {
-    openDialog(`<h2 id="dialog-title">編輯就醫摘要</h2><p class="muted">可返回核對欄位，或為這個虛構案例補充重點。</p>
+    openDialog(`<h2 id="dialog-title">編輯就醫摘要</h2>
       <form id="notes-form" class="form-stack">
         <div><label class="inline-label" for="notes">補充重點</label><textarea id="notes" name="notes" maxlength="240">${esc(state.notes)}</textarea></div>
         <div class="dialog-actions">${button('返回核對欄位', 'edit-result-fields', 'button-outline')}<button class="button button-primary" type="submit">儲存摘要修改</button></div>
