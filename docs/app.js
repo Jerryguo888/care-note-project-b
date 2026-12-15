@@ -201,8 +201,8 @@ const dateLabel = value => new Intl.DateTimeFormat('zh-TW', { dateStyle: 'short'
 
 function recordsScreen() {
   if (!state.account) {
-    return `<div class="screen">${head(null, '我的紀錄', '選擇示範帳號以體驗儲存與查閱。無需輸入 Google 帳號或密碼。')}
-      <div class="actions">${button('返回導引', 'close-records', 'button-outline')}${button('Google 雲端紀錄', 'cloud-records', 'button-outline')}${button('模擬 Google 登入', 'login', 'button-primary')}</div>
+    return `<div class="screen">${head(null, '我的紀錄', '專案擁有者可使用 Google 雲端紀錄。想體驗儲存，可選擇本機示範帳號。')}
+      <div class="actions">${button('返回導引', 'close-records')}${button('本機示範帳號', 'login', 'button-outline')}${button('Google 雲端紀錄', 'cloud-records', 'button-primary')}</div>
     </div>`;
   }
   if (state.selectedRecord) {
@@ -341,8 +341,8 @@ async function openGeminiDialog() {
 }
 
 function loginDialog(afterSave = false) {
-  openDialog(`<h2 id="dialog-title">模擬 Google 登入</h2>
-    <p class="muted">請選示範身分。這個流程使用瀏覽器內的模擬服務。</p>
+  openDialog(`<h2 id="dialog-title">本機示範帳號</h2>
+    <p class="muted">請選示範身分。紀錄只儲存在目前的瀏覽器。</p>
     <div class="account-options">
       ${Object.entries(service.DEMO_ACCOUNTS).map(([id, label]) => button(label, 'choose-account', 'button-outline', `data-account="${id}" data-save="${afterSave}"`)).join('')}
     </div><div class="dialog-actions">${button('取消', 'cancel-dialog')}</div>`);
@@ -501,8 +501,7 @@ const actions = {
       if (dialog.open && control.isConnected) renderGeminiDialog(geminiAuth.currentUser()?.uid === geminiOwnerUid
         ? '' : '這個 Google 帳號沒有 Gemini 使用權限。');
     } catch (error) {
-      if (dialog.open && control.isConnected) renderGeminiDialog(error.code === 'auth/admin-restricted-operation'
-        ? '此 Google 帳號未獲專案授權。' : '未完成 Google 登入。');
+      if (dialog.open && control.isConnected) renderGeminiDialog(geminiAuth.googleLoginMessage(error));
     }
   },
   'restore-sources'() { resetEducation(); renderEducation(); },

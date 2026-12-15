@@ -20,8 +20,34 @@ if (local) {
 
 export const ready = auth.authStateReady().then(() => setPersistence(auth, browserSessionPersistence));
 export const currentUser = () => auth.currentUser;
-export const login = () => signInWithPopup(auth, new GoogleAuthProvider());
+export function login() {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  return signInWithPopup(auth, provider);
+}
 export const logout = () => signOut(auth);
+
+export function googleLoginMessage(error) {
+  switch (error?.code) {
+    case 'auth/admin-restricted-operation':
+    case 'auth/user-disabled':
+      return '此 Google 帳號無法登入。請選擇專案擁有者的帳號。';
+    case 'auth/popup-blocked':
+      return '瀏覽器封鎖了 Google 登入視窗。請允許此網站開啟彈出式視窗後重試。';
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return '已取消 Google 登入。';
+    case 'auth/network-request-failed':
+      return '無法連線至 Google。請確認網路連線後重試。';
+    case 'auth/web-storage-unsupported':
+    case 'auth/operation-not-supported-in-this-environment':
+      return '這個瀏覽器無法完成 Google 登入。請在 Chrome 或 Safari 直接開啟網站後重試。';
+    case 'auth/unauthorized-domain':
+      return '此網址未開放 Google 登入。請從正式 CARE NOTE 網站登入。';
+    default:
+      return '未完成 Google 登入，請再試一次。';
+  }
+}
 
 function summaries(uid) {
   if (currentUser()?.uid !== uid) throw new Error('請先登入 Google 帳號。');

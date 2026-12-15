@@ -14,13 +14,15 @@ function button(text, handler, style = 'button-outline') {
 
 export function openCloudRecords(draft) {
   if (dialog.open) return;
+  const signInNote = '限專案擁有者使用。請選擇已授權的 Google 帳號。';
   dialog.innerHTML = `<h2 id="cloud-title">Google 雲端紀錄</h2>
-    <p class="muted">請使用虛構案例。雲端只儲存核對後的固定欄位，原始描述及補充文字留在目前瀏覽器。</p>
+    <p class="muted" id="cloud-description">${signInNote}</p>
     <div id="cloud-content" class="record-list"></div>
     <p id="cloud-status" class="field-help" role="status">正在連線。</p>
     <div id="cloud-actions" class="dialog-actions"></div>`;
   dialog.showModal();
 
+  const description = dialog.querySelector('#cloud-description');
   const content = dialog.querySelector('#cloud-content');
   const status = dialog.querySelector('#cloud-status');
   const actions = dialog.querySelector('#cloud-actions');
@@ -38,8 +40,7 @@ export function openCloudRecords(draft) {
     status.textContent = '正在處理。';
     try { await operation(); }
     catch (error) {
-      status.textContent = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(error.code)
-        ? '已取消 Google 登入。' : fallback;
+      status.textContent = typeof fallback === 'function' ? fallback(error) : fallback;
     } finally {
       for (const element of [...content.querySelectorAll('button'), ...actions.querySelectorAll('button')]) element.disabled = false;
     }
@@ -64,17 +65,20 @@ export function openCloudRecords(draft) {
   }
 
   async function render(message = '') {
+    if (!dialog.open || !content.isConnected) return;
     const user = service.currentUser();
     content.replaceChildren();
     status.textContent = message;
     if (!user) {
+      description.textContent = signInNote;
       controls(button('使用 Google 登入', () => run(async () => {
         await service.login();
         await render();
-      }, 'Google 登入失敗。請允許登入視窗後重試。'), 'button-primary'));
+      }, service.googleLoginMessage), 'button-primary'));
       return;
     }
 
+    description.textContent = '請使用虛構案例。雲端只儲存核對後的固定欄位，原始描述及補充文字留在目前瀏覽器。';
     const logout = button('登出 Google', () => run(async () => {
       await service.logout();
       await render('已登出 Google。');
@@ -103,5 +107,8 @@ export function openCloudRecords(draft) {
     service = module;
     await module.ready;
     await render();
-  }).catch(() => { status.textContent = '目前無法連線至 Firebase，請稍後重試。'; });
+  }).catch(error => {
+    status.textContent = service && error?.code
+      ? service.googleLoginMessage(error) : '目前無法連線至 Firebase，請稍後重試。';
+  });
 }
