@@ -6,4 +6,4 @@ export const firebaseConfig = Object.freeze({
   appId: '1:1017363516484:web:f9c284457e5f4d1548c011',
 });
 
-export const geminiSiteKey = '';
+export const geminiSiteKey = '6LfRb0guAAAAALDGgetTE-C8DOSUPNQ1nmjIVoRZ';
