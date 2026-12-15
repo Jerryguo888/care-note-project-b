@@ -6,18 +6,11 @@ import {
   collection, connectFirestoreEmulator, deleteDoc, doc, getDocsFromServer, getFirestore, limit, orderBy, query,
   runTransaction, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
-
-// Firebase Web config identifies the project. Firestore Rules authorize access.
-const config = {
-  apiKey: 'AIzaSyDQz7RoeHOZA1FHXkCwYeUydXU9ATzydA4',
-  authDomain: 'care-note-project-b.firebaseapp.com',
-  projectId: 'care-note-project-b',
-  appId: '1:1017363516484:web:f9c284457e5f4d1548c011',
-};
+import { firebaseConfig } from './firebase-settings.js';
 
 const local = ['127.0.0.1', 'localhost'].includes(location.hostname)
   && new URLSearchParams(location.search).has('emulator');
-const app = initializeApp(local ? { ...config, projectId: 'demo-care-note', apiKey: 'demo-key' } : config);
+const app = initializeApp(local ? { ...firebaseConfig, projectId: 'demo-care-note', apiKey: 'demo-key' } : firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 if (local) {

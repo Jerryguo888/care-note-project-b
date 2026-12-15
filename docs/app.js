@@ -1,6 +1,9 @@
 import {
-  EXAMPLES, FIELD_LABELS, NOT_SURE, QUESTIONS, SITES, STEPS, applyAnswer, extractSymptoms, fieldValue, formatSummary, hasUrgentField, nextQuestion,
+  EXAMPLES, FIELD_LABELS, NOT_SURE, OTHER_SYMPTOM, QUESTIONS, SITES, STEPS, SYMPTOMS,
+  applyAnswer, extractSymptoms, fieldValue, formatSummary, hasUrgentField, nextQuestion, summaryFields,
 } from './domain.js';
+import { retrieveEducation } from './education.js';
+import { geminiSiteKey } from './firebase-settings.js';
 import * as service from './services.js';
 
 const icons = {
@@ -32,7 +35,7 @@ const state = {
   feedback: '',
   urgentReturn: 'input',
   account: service.currentAccount(),
-  education: { status: 'guest' },
+  education: null,
   educationVersion: 0,
   viewingRecords: false,
   selectedRecord: null,
@@ -86,10 +89,10 @@ const fieldIcons = { symptom: 'tag', associated: 'pulse', duration: 'clock', sit
 function checkScreen() {
   return `<div class="screen">
     ${head(2, '確認整理出的資訊')}
-    <div class="fields">${Object.entries(FIELD_LABELS).map(([key, title]) => `<div class="field-row">
+    <div class="fields">${summaryFields(state.fields).map(key => `<div class="field-row">
       <i class="field-icon">${icon(fieldIcons[key])}</i>
-      <div><span>${title}</span><strong>${esc(fieldValue(state.fields, key))}</strong></div>
-      ${button('修改', 'edit-field', '', `data-key="${key}" aria-label="修改${title}"`)}
+      <div><span>${FIELD_LABELS[key]}</span><strong>${esc(fieldValue(state.fields, key))}</strong></div>
+      ${button('修改', 'edit-field', '', `data-key="${key}" aria-label="修改${FIELD_LABELS[key]}"`)}
     </div>`).join('')}</div>
     <div class="actions">${button('返回描述', 'input', 'button-outline')}${button('確認並繼續', 'continue', 'button-primary')}</div>
   </div>`;
@@ -108,7 +111,7 @@ function siteOptions(selected = '') {
 
 function questionScreen() {
   const question = state.question;
-  const known = Object.keys(FIELD_LABELS).filter(key => state.fields[key]);
+  const known = summaryFields(state.fields).filter(key => state.fields[key]);
   const choices = question.key === 'site' ? `${siteOptions()}
     <p id="site-issue" class="field-error" role="alert" hidden>請選擇至少一個位置或「不確定」。</p>` : `<fieldset class="options">
       <legend class="visually-hidden">${question.label}</legend>
@@ -126,7 +129,7 @@ function questionScreen() {
 }
 
 function summaryCard(fields, notes, editable = false) {
-  const rows = Object.entries(FIELD_LABELS).map(([key, label]) => `<dt>${label}</dt><dd>${esc(fieldValue(fields, key))}</dd>`).join('');
+  const rows = summaryFields(fields).map(key => `<dt>${FIELD_LABELS[key]}</dt><dd>${esc(fieldValue(fields, key))}</dd>`).join('');
   return `<section class="summary-card">
     <div class="summary-head"><h3>就醫摘要</h3>${editable ? button('編輯', 'edit-summary') : ''}</div>
     <dl class="summary-list">${rows}${notes ? `<dt>補充</dt><dd>${esc(notes)}</dd>` : ''}</dl>
@@ -134,22 +137,35 @@ function summaryCard(fields, notes, editable = false) {
 }
 
 function educationState() {
-  const { status, points } = state.education;
-  if (status === 'loading') return '<p class="field-help" role="status">正在載入模擬衛教內容。</p>';
-  if (status === 'ok') return `<p class="field-help">模擬衛教整理</p>${sourceCard('headache', points?.[0]?.text ?? '')}`;
-  return sourceCard('headache');
+  const retrieved = retrieveEducation(state.fields.symptom);
+  const evidence = state.education?.passages ?? retrieved;
+  const status = state.education?.status;
+  const sourceIds = new Set(evidence.map(passage => passage.sourceId));
+  const cards = [...sourceIds].map(id => sourceCard(id, evidence.filter(passage => passage.sourceId === id)
+    .map(passage => passage.text).join(''))).join('');
+  const message = {
+    loading: '正在整理公開衛教資料。',
+    ready: 'Gemini 已整理來源重點。',
+    unavailable: 'Gemini 暫時無法整理。下方可查閱原始來源。',
+  }[status];
+  const aiButton = geminiSiteKey && retrieved.length >= 2 && status !== 'ready'
+    ? button('用 Gemini 整理來源', 'gemini-education', 'button-outline', status === 'loading' ? 'disabled' : '') : '';
+  return `${message ? `<p class="field-help" role="status">${message}</p>` : ''}
+    ${aiButton ? `<div class="samples">${aiButton}</div>` : ''}
+    ${retrieved.length ? cards : '<p class="field-help">目前沒有相符的衛教資料，仍可複製摘要或查看院所導引。</p>'}
+    ${sourceIds.has('clinic') ? '' : sourceCard('clinic')}`;
 }
 
 function resultScreen() {
   return `<div class="screen">
     ${head(4, '看診前可以準備這些')}
     ${summaryCard(state.fields, state.notes, true)}
-    <section class="sources"><h3>衛教與院所查詢</h3>${educationState()}${sourceCard('clinic', service.SOURCES.clinic.detail)}</section>
+    <section class="sources"><h3>衛教與院所查詢</h3><div id="education" class="sources">${educationState()}</div></section>
     ${state.feedback ? `<p class="notice" role="status">${esc(state.feedback)}</p>` : ''}
     <div class="actions">
       ${button('重新開始', 'restart')}
       ${button('複製摘要', 'copy', 'button-outline')}
-      ${button('存到雲端', 'cloud-save', 'button-outline')}
+      ${state.fields.symptom === '頭痛' ? button('存到雲端', 'cloud-save', 'button-outline') : ''}
       ${button('儲存紀錄', 'save', 'button-primary')}
     </div>
   </div>`;
@@ -159,23 +175,15 @@ function urgentContent() {
   return `<div class="urgent-banner">
     ${icon('alert')}
     <h2 id="screen-title" tabindex="-1">請優先查看緊急就醫資訊</h2>
-    <p>若出現突發的說話不清、單側肢體無力或前所未有的劇烈頭痛，請立即求助。</p>
+    <p>若出現呼吸困難、意識不清、持續胸痛、突發說話不清、單側肢體無力或前所未有的劇烈頭痛，請立即求助。</p>
   </div>
   <a class="button button-danger" href="tel:119">撥打 119</a>
-  ${sourceCard('urgent')}`;
+  ${sourceCard('emergency')}${sourceCard('urgent')}`;
 }
 
 function urgentScreen() {
   return `<div class="screen">${urgentContent()}
   <div class="actions">${button('返回修改', 'urgent-back', 'button-outline')}${button('重新開始', 'restart')}</div></div>`;
-}
-
-function unsupportedScreen() {
-  return `<div class="screen">
-    ${head(null, '這個案例在目前示範範圍之外', '目前支援成人頭痛。')}
-    ${sourceCard('clinic')}
-    <div class="actions">${button('返回描述', 'input', 'button-outline')}${button('帶入頭痛案例', 'sample', 'button-primary', 'data-case="regular"')}</div>
-  </div>`;
 }
 
 const dateLabel = value => new Intl.DateTimeFormat('zh-TW', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Taipei' }).format(new Date(value));
@@ -210,7 +218,7 @@ function recordsScreen() {
   </div>`;
 }
 
-const screens = { input: inputScreen, check: checkScreen, question: questionScreen, result: resultScreen, urgent: urgentScreen, unsupported: unsupportedScreen };
+const screens = { input: inputScreen, check: checkScreen, question: questionScreen, result: resultScreen, urgent: urgentScreen };
 
 function render(focus = false) {
   const retainHeading = document.activeElement?.id === 'screen-title';
@@ -229,21 +237,30 @@ function go(step, focus = true) {
   render(focus);
 }
 
-async function refreshEducation() {
+async function generateEducation() {
+  const passages = retrieveEducation(state.fields.symptom);
+  if (!geminiSiteKey || passages.length < 2 || state.education?.status === 'loading') return;
   const version = ++state.educationVersion;
-  if (!state.account) {
-    state.education = { status: 'guest' };
-    render();
-    return;
-  }
+  const renderEducation = () => {
+    const target = view.querySelector('#education');
+    if (target) target.innerHTML = educationState();
+  };
   state.education = { status: 'loading' };
-  render();
+  renderEducation();
   let result;
-  try { result = await service.getEducation(state.account, state.fields); }
-  catch { result = { status: 'unavailable' }; }
+  let timer;
+  try {
+    const request = import('./gemini.js').then(module => module.summarizeEducation(passages));
+    const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Timed out')), 15000); });
+    result = { status: 'ready', passages: await Promise.race([request, deadline]) };
+  } catch {
+    result = { status: 'unavailable' };
+  } finally {
+    clearTimeout(timer);
+  }
   if (version !== state.educationVersion || state.step !== 'result') return;
   state.education = result;
-  if (!state.viewingRecords) render();
+  renderEducation();
 }
 
 function urgentFrom(returnStep) {
@@ -254,12 +271,11 @@ function urgentFrom(returnStep) {
 
 function continueFlow() {
   if (hasUrgentField(state.fields)) return urgentFrom('check');
-  if (state.fields.symptom !== '頭痛') return go('unsupported');
   state.question = nextQuestion(state.fields);
   if (state.question) return go('question');
-  state.education = { status: state.account ? 'loading' : 'guest' };
+  ++state.educationVersion;
+  state.education = null;
   go('result');
-  void refreshEducation();
 }
 
 function report(text) {
@@ -307,7 +323,7 @@ async function showCloud(draft) {
 }
 
 function editField(key) {
-  const options = key === 'symptom' ? ['頭痛', '不確定'] : QUESTIONS.find(item => item.key === key).options;
+  const options = key === 'symptom' ? SYMPTOMS : QUESTIONS.find(item => item.key === key).options;
   const current = fieldValue(state.fields, key);
   const choices = key === 'site' ? siteOptions(state.fields.site ?? '') : `<div><label for="field-option" class="inline-label">${FIELD_LABELS[key]}</label>
       <select id="field-option" name="field">
@@ -352,12 +368,12 @@ document.addEventListener('submit', event => {
     const analysis = extractSymptoms(state.raw);
     if (analysis.urgent) return urgentFrom('input');
     if (state.raw !== state.previousRaw) {
-      state.fields = analysis.fields;
+      state.fields = { ...analysis.fields, symptom: analysis.fields.symptom ?? OTHER_SYMPTOM };
       state.previousRaw = state.raw;
       state.recordId = null;
-      state.notes = '';
+      state.notes = analysis.fields.symptom === '頭痛' ? '' : state.raw.trim();
     }
-    go(state.fields.symptom === '頭痛' ? 'check' : 'unsupported');
+    go('check');
   }
   if (form.id === 'question-form') {
     const key = state.question.key;
@@ -426,6 +442,13 @@ const actions = {
   input: () => go('input'),
   check: () => go('check'),
   continue: continueFlow,
+  'gemini-education'() {
+    confirmation('整理公開衛教資料', '僅供成人課堂展示。Gemini 只會收到公開衛教片段。', '我已滿 18 歲，開始整理', 'confirm-gemini');
+  },
+  'confirm-gemini'() {
+    dialog.close();
+    void generateEducation();
+  },
   'edit-field': control => editField(control.dataset.key),
   'edit-summary'() {
     openDialog(`<h2 id="dialog-title">編輯就醫摘要</h2>
@@ -461,15 +484,13 @@ const actions = {
     try { state.account = service.signIn(control.dataset.account); }
     catch { return report('此瀏覽器無法建立模擬登入狀態。'); }
     state.feedback = '';
-    if (state.step === 'result') void refreshEducation();
-    else render(true);
+    render(true);
     if (control.dataset.save === 'true') saveDialog();
   },
   logout() {
     try { service.signOut(); }
     catch { return report('此瀏覽器無法清除模擬登入狀態。'); }
-    ++state.educationVersion;
-    Object.assign(state, { account: null, selectedRecord: null, education: { status: 'guest' }, feedback: '' });
+    Object.assign(state, { account: null, selectedRecord: null, feedback: '' });
     render(true);
   },
   copy: copySummary,
@@ -482,7 +503,7 @@ const actions = {
     try {
       service.saveRecord(state.account, {
         id: summaryId(), schemaVersion: 1, fields: state.fields, notes: state.notes,
-        sourceIds: Array.from(new Set(['headache', 'clinic', ...(state.education.sourceIds ?? [])])),
+        sourceIds: [...new Set(['clinic', ...retrieveEducation(state.fields.symptom).map(passage => passage.sourceId)])],
       });
       report('已儲存。你可以在「我的紀錄」查看。');
     } catch { report('無法儲存於此瀏覽器。仍可複製摘要。'); }

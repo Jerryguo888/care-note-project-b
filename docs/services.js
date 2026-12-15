@@ -3,18 +3,36 @@ export const SOURCES = Object.freeze({
     org: '臺北榮民總醫院',
     title: '頭痛之照護',
     url: 'https://ihealth.vghtpe.gov.tw/media/347',
-    detail: '記下頭痛的開始時間、持續多久、疼痛位置及伴隨感受，供看診時說明。',
+  },
+  cough: {
+    org: '臺北榮民總醫院',
+    title: '咳嗽之照護',
+    url: 'https://ihealth.vghtpe.gov.tw/media/394',
+  },
+  throat: {
+    org: '衛生福利部食品藥物管理署',
+    title: '喉嚨不適的常見情境',
+    url: 'https://www.fda.gov.tw/TC/includes/GetFile.ashx?id=f639264593903041182#page=2',
+  },
+  respiratory: {
+    org: '臺北榮民總醫院臺東分院',
+    title: '上呼吸道感染護理',
+    url: 'https://org.vghtpe.gov.tw/vhtt/freePage/-1/47',
   },
   clinic: {
     org: '國立成功大學醫學院附設醫院',
     title: '看診科別導引',
     url: 'https://opd.hosp.ncku.edu.tw/var/file/26/1026/img/symptom_guide.html',
-    detail: '查看院方各門診的診療範圍與掛號入口。',
   },
   urgent: {
     org: '衛生福利部國民健康署',
     title: '中風徵兆與緊急就醫',
     url: 'https://www.hpa.gov.tw/Pages/Detail.aspx?nodeid=5020&pid=20433',
+  },
+  emergency: {
+    org: '內政部消防署',
+    title: '緊急救護與 119',
+    url: 'https://www.nfa.gov.tw/cht/?code=list&ids=66',
   },
 });
 export const DEMO_ACCOUNTS = Object.freeze({
@@ -64,15 +82,4 @@ export function saveRecord(account, record) {
 export function deleteRecord(account, id) {
   const records = listRecords(account).filter(item => item.id !== id);
   localStorage.setItem(recordKey(account), JSON.stringify(records));
-}
-
-export async function getEducation(account, fields) {
-  requireAccount(account);
-  await new Promise(resolve => setTimeout(resolve, 240));
-  if (fields.symptom !== '頭痛') return { status: 'no-sources', sourceIds: [] };
-  return {
-    status: 'ok',
-    sourceIds: ['headache'],
-    points: [{ sourceId: 'headache', text: SOURCES.headache.detail }],
-  };
 }
