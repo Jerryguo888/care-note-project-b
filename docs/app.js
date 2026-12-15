@@ -225,7 +225,7 @@ function recordsScreen() {
       ${button('刪除', 'remove-record', '', `data-id="${esc(record.id)}"`)}</div>
     </article>`).join('') || (failure ? '' : '<p class="notice">這組示範帳號目前沒有紀錄。</p>')}</div>
     ${state.feedback ? `<p class="notice" role="status">${esc(state.feedback)}</p>` : ''}
-    <div class="actions">${button('登出', 'logout', 'button-outline')}${button('Google 雲端紀錄', 'cloud-records', 'button-outline')}${button('返回導引', 'close-records', 'button-primary')}</div>
+    <div class="actions">${button('登出示範帳號', 'logout', 'button-outline')}${button('Google 雲端紀錄', 'cloud-records', 'button-outline')}${button('返回導引', 'close-records', 'button-primary')}</div>
   </div>`;
 }
 
@@ -360,7 +360,7 @@ function summaryId() {
 
 async function showCloud(draft) {
   try {
-    const { openCloudRecords } = await import('./cloud-ui.js?v=20261216');
+    const { openCloudRecords } = await import('./cloud-ui.js?v=20261216-2');
     openCloudRecords(draft);
   } catch {
     confirmation('雲端服務暫時無法開啟', '請稍後重試，或使用瀏覽器內的示範紀錄。', '關閉', 'cancel-dialog');
@@ -548,6 +548,10 @@ const actions = {
     if (control.dataset.save === 'true') saveDialog();
   },
   logout() {
+    confirmation('登出示範帳號？', '這個瀏覽器的示範紀錄會保留。', '確認登出示範帳號', 'confirm-logout');
+  },
+  'confirm-logout'() {
+    dialog.close();
     try { service.signOut(); }
     catch { return report('此瀏覽器無法清除模擬登入狀態。'); }
     Object.assign(state, { account: null, selectedRecord: null, feedback: '' });

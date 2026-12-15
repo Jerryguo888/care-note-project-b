@@ -79,10 +79,21 @@ export function openCloudRecords(draft) {
     }
 
     description.textContent = '請使用虛構案例。雲端只儲存核對後的固定欄位，原始描述及補充文字留在目前瀏覽器。';
-    const logout = button('登出 Google', () => run(async () => {
-      await service.logout();
-      await render('已登出 Google。');
-    }, '無法登出，請重試。'));
+    const logout = button('登出 Google', () => {
+      const previousStatus = status.textContent;
+      status.textContent = '要登出 CARE NOTE 的 Google 帳號嗎？雲端紀錄會保留。';
+      const cancel = button('取消登出', () => {
+        status.textContent = previousStatus;
+        controls(...buttons);
+        logout.focus();
+      });
+      const confirm = button('確認登出 Google', () => run(async () => {
+        await service.logout();
+        await render('已登出 Google。');
+      }, '無法登出 Google，請重試。'), 'button-primary');
+      controls(cancel, confirm);
+      cancel.focus();
+    });
     const reload = button('重新讀取', () => run(render, '雲端紀錄暫時無法讀取。'));
     const buttons = [reload, logout];
     if (pending) buttons.push(button('確認存到雲端', () => run(async () => {
