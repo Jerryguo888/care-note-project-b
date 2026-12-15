@@ -268,7 +268,7 @@ async function generateEducation(mode) {
   let result;
   let timer;
   try {
-    const request = import('./gemini.js').then(module => module.summarizeEducation(topic, mode));
+    const request = import('./gemini.js?v=20261216').then(module => module.summarizeEducation(topic, mode));
     const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Timed out')), 15000); });
     result = { status: 'ready', mode, passages: await Promise.race([request, deadline]) };
   } catch {
@@ -331,7 +331,7 @@ async function openGeminiDialog() {
     <div class="dialog-actions">${button('關閉', 'cancel-dialog')}</div>`);
   const heading = dialogBody.querySelector('h2');
   try {
-    geminiAuth = await import('./cloud.js');
+    geminiAuth = await import('./cloud.js?v=20261216');
     await geminiAuth.ready;
     if (dialog.open && heading.isConnected) renderGeminiDialog();
   } catch {
@@ -360,7 +360,7 @@ function summaryId() {
 
 async function showCloud(draft) {
   try {
-    const { openCloudRecords } = await import('./cloud-ui.js');
+    const { openCloudRecords } = await import('./cloud-ui.js?v=20261216');
     openCloudRecords(draft);
   } catch {
     confirmation('雲端服務暫時無法開啟', '請稍後重試，或使用瀏覽器內的示範紀錄。', '關閉', 'cancel-dialog');

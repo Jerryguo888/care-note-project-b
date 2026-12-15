@@ -103,7 +103,7 @@ export function openCloudRecords(draft) {
   }
 
   controls();
-  void import('./cloud.js').then(async module => {
+  void import('./cloud.js?v=20261216').then(async module => {
     service = module;
     await module.ready;
     await render();

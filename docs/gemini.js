@@ -2,7 +2,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebas
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js';
 import { getAI, getGenerativeModel, GoogleAIBackend, Schema } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-ai.js';
 import { firebaseConfig, geminiOwnerUid, geminiSiteKey } from './firebase-settings.js';
-import { currentUser, ready } from './cloud.js';
+import { currentUser, ready } from './cloud.js?v=20261216';
 import { pickEducation, retrieveEducation } from './education.js';
 
 const app = initializeApp(firebaseConfig);
