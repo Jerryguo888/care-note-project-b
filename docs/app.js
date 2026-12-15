@@ -2,8 +2,8 @@ import {
   EXAMPLES, FIELD_LABELS, NOT_SURE, OTHER_SYMPTOM, QUESTIONS, SITES, STEPS, SYMPTOMS,
   applyAnswer, extractSymptoms, fieldValue, formatSummary, hasUrgentField, nextQuestion, summaryFields,
 } from './domain.js';
-import { retrieveEducation } from './education.js';
-import { geminiSiteKey } from './firebase-settings.js';
+import { EDUCATION_MODES, EDUCATION_TOPICS, retrieveEducation } from './education.js';
+import { geminiOwnerUid, geminiSiteKey } from './firebase-settings.js';
 import * as service from './services.js';
 
 const icons = {
@@ -24,6 +24,7 @@ const esc = text => String(text ?? '').replace(/[&<>"']/g, char => ({
 const view = document.querySelector('#view');
 const dialog = document.querySelector('#dialog');
 const dialogBody = document.querySelector('#dialog-body');
+let geminiAuth;
 const state = {
   step: 'input',
   raw: '',
@@ -36,6 +37,7 @@ const state = {
   urgentReturn: 'input',
   account: service.currentAccount(),
   education: null,
+  educationTopic: '',
   educationVersion: 0,
   viewingRecords: false,
   selectedRecord: null,
@@ -137,7 +139,7 @@ function summaryCard(fields, notes, editable = false) {
 }
 
 function educationState() {
-  const retrieved = retrieveEducation(state.fields.symptom);
+  const retrieved = retrieveEducation(state.educationTopic);
   const evidence = state.education?.passages ?? retrieved;
   const status = state.education?.status;
   const sourceIds = new Set(evidence.map(passage => passage.sourceId));
@@ -145,13 +147,13 @@ function educationState() {
     .map(passage => passage.text).join(''))).join('');
   const message = {
     loading: '正在整理公開衛教資料。',
-    ready: 'Gemini 已整理來源重點。',
+    ready: `Gemini · ${EDUCATION_MODES[state.education?.mode]}`,
     unavailable: 'Gemini 暫時無法整理。下方可查閱原始來源。',
   }[status];
-  const aiButton = geminiSiteKey && retrieved.length >= 2 && status !== 'ready'
+  const aiButton = geminiSiteKey && geminiOwnerUid && retrieved.length >= 2
     ? button('用 Gemini 整理來源', 'gemini-education', 'button-outline', status === 'loading' ? 'disabled' : '') : '';
   return `${message ? `<p class="field-help" role="status">${message}</p>` : ''}
-    ${aiButton ? `<div class="samples">${aiButton}</div>` : ''}
+    ${aiButton ? `<div class="samples">${aiButton}${status === 'ready' ? button('查看全部來源', 'restore-sources') : ''}</div>` : ''}
     ${retrieved.length ? cards : '<p class="field-help">目前沒有相符的衛教資料，仍可複製摘要或查看院所導引。</p>'}
     ${sourceIds.has('clinic') ? '' : sourceCard('clinic')}`;
 }
@@ -160,7 +162,16 @@ function resultScreen() {
   return `<div class="screen">
     ${head(4, '看診前可以準備這些')}
     ${summaryCard(state.fields, state.notes, true)}
-    <section class="sources"><h3>衛教與院所查詢</h3><div id="education" class="sources">${educationState()}</div></section>
+    <section class="sources">
+      <div class="education-head"><h3>衛教檢索</h3>
+        <label for="education-topic">主題</label>
+        <select id="education-topic">
+          <option value="">院所導引</option>
+          ${EDUCATION_TOPICS.map(topic => `<option ${state.educationTopic === topic ? 'selected' : ''}>${topic}</option>`).join('')}
+        </select>
+      </div>
+      <div id="education" class="sources">${educationState()}</div>
+    </section>
     ${state.feedback ? `<p class="notice" role="status">${esc(state.feedback)}</p>` : ''}
     <div class="actions">
       ${button('重新開始', 'restart')}
@@ -237,22 +248,29 @@ function go(step, focus = true) {
   render(focus);
 }
 
-async function generateEducation() {
-  const passages = retrieveEducation(state.fields.symptom);
-  if (!geminiSiteKey || passages.length < 2 || state.education?.status === 'loading') return;
+function renderEducation() {
+  const target = view.querySelector('#education');
+  if (target) target.innerHTML = educationState();
+}
+
+function resetEducation() {
+  ++state.educationVersion;
+  state.education = null;
+}
+
+async function generateEducation(mode) {
+  const topic = state.educationTopic;
+  if (!geminiOwnerUid || geminiAuth?.currentUser()?.uid !== geminiOwnerUid || !EDUCATION_TOPICS.includes(topic)
+      || !Object.hasOwn(EDUCATION_MODES, mode) || state.education?.status === 'loading') return;
   const version = ++state.educationVersion;
-  const renderEducation = () => {
-    const target = view.querySelector('#education');
-    if (target) target.innerHTML = educationState();
-  };
   state.education = { status: 'loading' };
   renderEducation();
   let result;
   let timer;
   try {
-    const request = import('./gemini.js').then(module => module.summarizeEducation(passages));
+    const request = import('./gemini.js').then(module => module.summarizeEducation(topic, mode));
     const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Timed out')), 15000); });
-    result = { status: 'ready', passages: await Promise.race([request, deadline]) };
+    result = { status: 'ready', mode, passages: await Promise.race([request, deadline]) };
   } catch {
     result = { status: 'unavailable' };
   } finally {
@@ -273,8 +291,9 @@ function continueFlow() {
   if (hasUrgentField(state.fields)) return urgentFrom('check');
   state.question = nextQuestion(state.fields);
   if (state.question) return go('question');
-  ++state.educationVersion;
-  state.education = null;
+  resetEducation();
+  const symptom = state.fields.symptom;
+  state.educationTopic = EDUCATION_TOPICS.includes(symptom) ? symptom : '';
   go('result');
 }
 
@@ -293,6 +312,32 @@ function openDialog(contents) {
 function confirmation(title, message, confirmText, action, extra = '', variant = 'button-primary') {
   openDialog(`<h2 id="dialog-title">${title}</h2><p class="muted">${message}</p><div class="dialog-actions">
     ${button('取消', 'cancel-dialog', 'button-outline')}${button(confirmText, action, variant, extra)}</div>`);
+}
+
+function renderGeminiDialog(message = '') {
+  const owner = geminiAuth?.currentUser()?.uid === geminiOwnerUid;
+  const controls = owner ? Object.entries(EDUCATION_MODES).map(([mode, label]) =>
+    button(label, 'confirm-gemini', 'button-outline', `data-mode="${mode}"`)).join('')
+    : button('使用 Google 登入', 'gemini-login', 'button-primary', geminiAuth ? '' : 'disabled');
+  dialogBody.innerHTML = `<h2 id="dialog-title">Gemini 整理公開衛教</h2>
+    <p class="muted">${owner ? '選擇整理方向。Gemini 只會收到公開衛教片段。' : '此功能限專案擁有者使用。'}</p>
+    ${message ? `<p class="field-help" role="status">${esc(message)}</p>` : ''}
+    <div class="dialog-actions">${button('關閉', 'cancel-dialog')}${controls}</div>`;
+}
+
+async function openGeminiDialog() {
+  openDialog(`<h2 id="dialog-title">Gemini 整理公開衛教</h2>
+    <p role="status">正在檢查登入狀態。</p>
+    <div class="dialog-actions">${button('關閉', 'cancel-dialog')}</div>`);
+  const heading = dialogBody.querySelector('h2');
+  try {
+    geminiAuth = await import('./cloud.js');
+    await geminiAuth.ready;
+    if (dialog.open && heading.isConnected) renderGeminiDialog();
+  } catch {
+    geminiAuth = null;
+    if (dialog.open && heading.isConnected) renderGeminiDialog('目前無法連線至 Google 登入。');
+  }
 }
 
 function loginDialog(afterSave = false) {
@@ -407,6 +452,12 @@ document.addEventListener('submit', event => {
 
 document.addEventListener('change', event => {
   const input = event.target;
+  if (input.id === 'education-topic') {
+    state.educationTopic = EDUCATION_TOPICS.includes(input.value) ? input.value : '';
+    resetEducation();
+    renderEducation();
+    return;
+  }
   const group = input.closest('[data-site-options]');
   if (!group || input.name !== 'site' || !input.checked) return;
   const choices = group.querySelectorAll('input[name="site"]');
@@ -442,12 +493,22 @@ const actions = {
   input: () => go('input'),
   check: () => go('check'),
   continue: continueFlow,
-  'gemini-education'() {
-    confirmation('整理公開衛教資料', '僅供成人課堂展示。Gemini 只會收到公開衛教片段。', '我已滿 18 歲，開始整理', 'confirm-gemini');
+  'gemini-education': openGeminiDialog,
+  async 'gemini-login'(control) {
+    control.disabled = true;
+    try {
+      await geminiAuth.login();
+      if (dialog.open && control.isConnected) renderGeminiDialog(geminiAuth.currentUser()?.uid === geminiOwnerUid
+        ? '' : '這個 Google 帳號沒有 Gemini 使用權限。');
+    } catch (error) {
+      if (dialog.open && control.isConnected) renderGeminiDialog(error.code === 'auth/admin-restricted-operation'
+        ? '此 Google 帳號未獲專案授權。' : '未完成 Google 登入。');
+    }
   },
-  'confirm-gemini'() {
+  'restore-sources'() { resetEducation(); renderEducation(); },
+  'confirm-gemini'(control) {
     dialog.close();
-    void generateEducation();
+    void generateEducation(control.dataset.mode);
   },
   'edit-field': control => editField(control.dataset.key),
   'edit-summary'() {

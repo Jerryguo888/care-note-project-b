@@ -7,3 +7,5 @@ export const firebaseConfig = Object.freeze({
 });
 
 export const geminiSiteKey = '6LfRb0guAAAAALDGgetTE-C8DOSUPNQ1nmjIVoRZ';
+// The UID selects the owner UI. Firebase enforces authentication and admin-only signup.
+export const geminiOwnerUid = 'HbAj1SeMw0WzY6U3lwsdME92qLI3';

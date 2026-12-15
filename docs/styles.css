@@ -106,6 +106,10 @@ textarea[aria-invalid="true"] { border-color: var(--alert); }
 .summary-list dd { margin: 0; font-weight: 680; overflow-wrap: anywhere; }
 .sources { display: grid; gap: .45rem; }
 .sources h3 { font-size: 1.05rem; }
+.education-head { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; }
+.education-head h3 { margin-right: auto; }
+.education-head label { color: var(--muted); }
+.education-head select { width: auto; min-width: 7.5rem; padding-block: .38rem; }
 .source-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .64rem; min-height: 3.5rem; padding: .55rem .68rem; text-decoration: none; color: var(--ink); border: 1px solid var(--line); background: #fff; border-radius: .8rem; }
 .source-row:hover { border-color: #76a386; background: #f7faf3; }
 .source-row > svg { width: 1rem; height: 1rem; color: var(--forest); }
